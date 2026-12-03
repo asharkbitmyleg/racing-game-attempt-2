@@ -21,4 +21,4 @@ Use `npm run build` to type-check and create the production build in `dist/`.
 - **C:** cycle chase, hood, and overhead cameras
 - **P:** pause or resume
 
-Choose Midnight Circuit, Dockside Sprint, or Dragon's Spine from the start screen. Touch controls and the camera button are available on small screens. Use **Load your car model** on the start screen to replace the AE86 with a `.glb` model. The model is automatically scaled to fit the car.
+Choose Midnight Circuit, Dockside Sprint, or Dragon's Spine from the start screen. Touch controls and the camera button are available on small screens. Rival cars are randomly selected from the built-in street-car styles, the supplied AE86, and any `.glb` models you upload. Uploading a model also equips it as your car; models are automatically scaled to fit. The rival lineup is shuffled for every race.

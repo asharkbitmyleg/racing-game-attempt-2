@@ -40,7 +40,8 @@ composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.72, 0.62, 0.83))
 composer.addPass(new OutputPass());
 
 const LAPS_TO_WIN = 3;
-const TRACK_SAMPLE_COUNT = 320;
+const TRACK_SAMPLE_COUNT = 448;
+const TRACK_SCALE = 1.3;
 const clock = new THREE.Clock();
 
 scene.add(new THREE.HemisphereLight(0x8497c2, 0x12141d, 2.0));
@@ -48,10 +49,10 @@ const moon = new THREE.DirectionalLight(0xd8e4ff, 2.5);
 moon.position.set(-80, 135, 45);
 moon.castShadow = true;
 moon.shadow.mapSize.set(2048, 2048);
-moon.shadow.camera.left = -175;
-moon.shadow.camera.right = 175;
-moon.shadow.camera.top = 175;
-moon.shadow.camera.bottom = -175;
+moon.shadow.camera.left = -220;
+moon.shadow.camera.right = 220;
+moon.shadow.camera.top = 220;
+moon.shadow.camera.bottom = -220;
 moon.shadow.bias = -0.00015;
 scene.add(moon);
 
@@ -101,7 +102,7 @@ const trackDefinitions: TrackDefinition[] = [
     detail: 'FLOWING LOOP · BALANCED LINES',
     width: 50,
     accent: 0x39e9df,
-    centerline: makeRingPoints(Array(16).fill(86)),
+    centerline: makeRingPoints([108, 108, 99, 88, 83, 87, 98, 109, 112, 105, 93, 84, 82, 91, 104, 113]),
   },
   {
     id: 'dockside',
@@ -133,7 +134,8 @@ const trackDefinitions: TrackDefinition[] = [
 ];
 
 function buildTrack(definition: TrackDefinition): TrackRuntime {
-  const curve = new THREE.CatmullRomCurve3(definition.centerline, true, 'catmullrom', 0.18);
+  const centerline = definition.centerline.map((point) => point.clone().multiplyScalar(TRACK_SCALE));
+  const curve = new THREE.CatmullRomCurve3(centerline, true, 'catmullrom', 0.18);
   const points: THREE.Vector3[] = [];
   const tangents: THREE.Vector3[] = [];
   const normals: THREE.Vector3[] = [];
@@ -272,6 +274,7 @@ function buildTrack(definition: TrackDefinition): TrackRuntime {
   scene.add(group);
   return {
     ...definition,
+    centerline,
     group,
     curve,
     points,
@@ -293,8 +296,8 @@ const cyanLampMaterial = new THREE.MeshStandardMaterial({ color: 0x71fff1, emiss
 const pinkLampMaterial = new THREE.MeshStandardMaterial({ color: 0xff6997, emissive: 0xff2368, emissiveIntensity: 4 });
 for (let i = 0; i < 36; i += 1) {
   const angle = (i / 36) * Math.PI * 2;
-  const x = Math.sin(angle) * 145;
-  const z = Math.cos(angle) * 145;
+  const x = Math.sin(angle) * 190;
+  const z = Math.cos(angle) * 190;
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 10, 7), lampPoleMaterial);
   pole.position.set(x, 5, z);
   pole.castShadow = true;
@@ -339,7 +342,7 @@ function seededRandom(): number {
 const buildingCount = 34;
 for (let i = 0; i < buildingCount; i += 1) {
   const angle = (i / buildingCount) * Math.PI * 2 + (seededRandom() - 0.5) * 0.11;
-  const radius = 158 + seededRandom() * 105;
+  const radius = 205 + seededRandom() * 110;
   const width = 16 + seededRandom() * 20;
   const depth = 16 + seededRandom() * 22;
   const height = 28 + seededRandom() * 100;
@@ -475,9 +478,37 @@ function makeCar(color: number, accent: number): { root: THREE.Group; wheels: TH
   return { root, wheels };
 }
 
+type CarVisual = ReturnType<typeof makeCar>;
+type CarModelOption = {
+  name: string;
+  template?: THREE.Group;
+  create?: () => CarVisual;
+};
+
+const availableCarModels: CarModelOption[] = [
+  { name: 'NEON GT / CYAN', create: () => makeCar(0x18b9bd, 0x33fff0) },
+  { name: 'STREET GT / RED', create: () => makeCar(0xf12a61, 0xff2865) },
+  { name: 'STREET GT / GOLD', create: () => makeCar(0xf2a527, 0xffc342) },
+  { name: 'STREET GT / VIOLET', create: () => makeCar(0x7a5cff, 0x936eff) },
+];
+
+function instantiateModel(option: CarModelOption): CarVisual {
+  if (option.create) return option.create();
+  if (!option.template) throw new Error(`Car model "${option.name}" has no model source.`);
+  const root = option.template.clone(true);
+  root.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
+  });
+  return { root, wheels: [] };
+}
+
 const playerRig = new THREE.Group();
 scene.add(playerRig);
-let playerVisual = makeCar(0x18b9bd, 0x33fff0);
+let playerModelOption = availableCarModels[0];
+let playerVisual = instantiateModel(playerModelOption);
 playerRig.add(playerVisual.root);
 
 type TrackPose = {
@@ -515,7 +546,8 @@ placeRacer(playerRig, 0, 0);
 
 type Rival = {
   rig: THREE.Group;
-  wheels: THREE.Mesh[];
+  visual: CarVisual;
+  modelOption: CarModelOption;
   color: number;
   name: string;
   startDistance: number;
@@ -540,14 +572,19 @@ const rivalSpecs = [
   { name: 'KENJI "REDLINE" SATO', color: 0x7a5cff, accent: 0x936eff, start: -36, speed: 56, skill: 0.75, aggression: 0.7, lane: 10 },
 ];
 for (const spec of rivalSpecs) {
-  const rivalCar = makeCar(spec.color, spec.accent);
+  const modelOption: CarModelOption = {
+    name: spec.name,
+    create: () => makeCar(spec.color, spec.accent),
+  };
+  const rivalCar = instantiateModel(modelOption);
   const rig = new THREE.Group();
   rig.add(rivalCar.root);
   placeRacer(rig, spec.start, spec.lane);
   scene.add(rig);
   rivals.push({
     rig,
-    wheels: rivalCar.wheels,
+    visual: rivalCar,
+    modelOption,
     color: spec.color,
     name: spec.name,
     startDistance: spec.start,
@@ -567,6 +604,23 @@ for (const spec of rivalSpecs) {
   });
 }
 let playerLaneOffset = 0;
+
+function randomizeRivalModels(): void {
+  const modelOptions = [...availableCarModels];
+  if (modelOptions.length === 0) throw new Error('No car models are available for the rival fleet.');
+  for (let i = modelOptions.length - 1; i > 0; i -= 1) {
+    const swapIndex = Math.floor(Math.random() * (i + 1));
+    [modelOptions[i], modelOptions[swapIndex]] = [modelOptions[swapIndex], modelOptions[i]];
+  }
+  rivals.forEach((rival, index) => {
+    rival.rig.remove(rival.visual.root);
+    if (rival.modelOption.create) disposeObject(rival.visual.root);
+    const option = modelOptions[index % modelOptions.length];
+    rival.modelOption = option;
+    rival.visual = instantiateModel(option);
+    rival.rig.add(rival.visual.root);
+  });
+}
 
 const controls = { accelerate: false, brake: false, left: false, right: false, nitro: false, drift: false };
 const heldKeys = new Set<string>();
@@ -854,7 +908,7 @@ function updateRivalAI(dt: number): void {
       (targetSpeed < rival.speed ? 76 : 30 + rival.skill * 16) * dt,
     );
     rival.distance += rival.speed * dt;
-    for (const wheel of rival.wheels) wheel.rotation.x -= rival.speed * 0.035 * dt;
+    for (const wheel of rival.visual.wheels) wheel.rotation.x -= rival.speed * 0.035 * dt;
   }
   updateRivalPositions();
 }
@@ -880,6 +934,7 @@ function cycleCamera(): void {
 
 function startRace(): void {
   selectTrack(activeTrack.id);
+  randomizeRivalModels();
   phase = 'countdown';
   countdown = 3;
   raceTime = 0;
@@ -955,7 +1010,7 @@ function disposeObject(root: THREE.Object3D): void {
   for (const texture of textures) texture.dispose();
 }
 
-function installCarModel(model: THREE.Group, status: string): boolean {
+function installCarModel(model: THREE.Group, name: string, status: string): boolean {
   const bounds = new THREE.Box3().setFromObject(model);
   const size = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
@@ -973,11 +1028,21 @@ function installCarModel(model: THREE.Group, status: string): boolean {
       node.receiveShadow = true;
     }
   });
+  let uniqueName = name;
+  let suffix = 2;
+  while (availableCarModels.some((entry) => entry.name === uniqueName)) {
+    uniqueName = `${name} #${suffix}`;
+    suffix += 1;
+  }
+  const option: CarModelOption = { name: uniqueName, template: model };
+  availableCarModels.push(option);
   playerRig.remove(playerVisual.root);
-  disposeObject(playerVisual.root);
-  playerVisual = { root: model, wheels: [] };
-  playerRig.add(model);
-  modelStatus.textContent = status;
+  if (playerModelOption.create) disposeObject(playerVisual.root);
+  playerModelOption = option;
+  playerVisual = instantiateModel(option);
+  playerRig.add(playerVisual.root);
+  randomizeRivalModels();
+  modelStatus.textContent = status.replace(name, uniqueName);
   return true;
 }
 
@@ -997,7 +1062,8 @@ function loadCarModel(file: File): void {
         disposeObject(gltf.scene);
         return;
       }
-      if (!installCarModel(gltf.scene, `LOADED ${file.name.toUpperCase()} // READY TO RACE`)) {
+      const modelName = file.name.replace(/\.glb$/i, '').toUpperCase();
+      if (!installCarModel(gltf.scene, modelName, `LOADED ${modelName} // ADDED TO BOT FLEET`)) {
         modelStatus.textContent = 'THAT MODEL HAS NO VISIBLE GEOMETRY';
       }
     },
@@ -1029,7 +1095,7 @@ function loadFactoryCar(): void {
             disposeObject(model);
             return;
           }
-          if (!installCarModel(model, 'TOYOTA AE86 TRUENO // READY TO RACE')) {
+          if (!installCarModel(model, 'TOYOTA AE86 TRUENO', 'TOYOTA AE86 TRUENO // BOT FLEET READY')) {
             modelStatus.textContent = 'AE86 MODEL HAS NO VISIBLE GEOMETRY';
           }
         },

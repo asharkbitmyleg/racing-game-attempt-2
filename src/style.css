@@ -58,7 +58,7 @@ h1 em { font-style: normal; color: transparent; -webkit-text-stroke: 1px var(--c
 .start-button:hover { background: #a4fff4; box-shadow: 0 0 35px #38f5e13d; transform: translateY(-2px); }
 .start-button b { font-size: 19px; }
 .model-picker { margin-top: 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.model-picker > span { font: 8px 'DM Mono', monospace; color: #727b8a; letter-spacing: 1px; }
+.model-picker > span { font: 8px 'DM Mono', monospace; color: #727b8a; letter-spacing: 1px; white-space: nowrap; }
 .upload-button { color: #c1c8d3; border-bottom: 1px solid rgba(56,245,225,.45); padding: 6px 0; cursor: pointer; font: 9px 'DM Mono', monospace; letter-spacing: .8px; }
 .upload-button:hover { color: var(--cyan); }
 #model-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
@@ -156,7 +156,7 @@ kbd { display: inline-grid; min-width: 21px; height: 21px; place-items: center; 
   h1 { font-size: clamp(75px, 22vw, 110px); margin: 17px 0 7px; }
   .intro-copy { margin: 18px 0 23px; font-size: 12px; }
   .event-card { padding: 12px; gap: 10px; }.event-card strong,.track-select { font-size: 12px; }.event-label,.event-card small { font-size: 8px; }.event-icon { width: 33px; height: 33px; }
-  .start-button { height: 49px; }.model-picker { margin-top: 13px; }.model-picker > span { font-size: 7px; }.upload-button { font-size: 8px; }.model-status { font-size: 7px; }
+  .start-button { height: 49px; }.model-picker { margin-top: 13px; }  .model-picker > span { display: none; }.upload-button { font-size: 8px; }.model-status { font-size: 7px; }
   .intro-footer { left: 8%; right: 8%; bottom: 17px; font-size: 7px; }.intro-footer span { gap: 7px; }
   .race-hud { top: 70px; left: 12px; gap: 4px; }
   .hud-card { min-width: 76px; padding: 8px; }.position-card { min-width: 82px; }.timer-card { min-width: 116px; }
