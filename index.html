@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070a12" />
+    <meta
+      name="description"
+      content="Race the neon-soaked streets of the future in Neon Afterdrive."
+    />
+    <title>Neon Afterdrive — Midnight Circuit</title>
+  </head>
+  <body>
+    <main id="game">
+      <canvas id="scene" aria-label="Three-dimensional neon racing game"></canvas>
+
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Neon Afterdrive home">
+          <span class="brand-mark">N<span>×</span></span>
+          <span class="brand-name">NEON<span>AFTERDRIVE</span></span>
+        </a>
+        <div class="top-meta"><span class="live-dot"></span><span id="top-track-name">MIDNIGHT CIRCUIT <i></i> TOKYO, 02:17 AM</span></div>
+        <div class="top-actions">
+          <button class="camera-button" id="camera-button" aria-label="Change camera view" title="Change camera view (C)">◉ <span>CHASE</span><kbd>C</kbd></button>
+          <button class="sound-button" id="sound-toggle" aria-label="Toggle sound" title="Toggle sound">♫ <span>SOUND ON</span></button>
+        </div>
+      </header>
+
+      <section class="race-hud" id="race-hud" aria-live="polite">
+        <div class="hud-card lap-card">
+          <span class="hud-label">LAP</span>
+          <strong><span id="lap-number">01</span><small> / 03</small></strong>
+          <div class="lap-track"><span id="lap-progress"></span></div>
+        </div>
+        <div class="hud-card position-card">
+          <span class="hud-label">POSITION</span>
+          <strong id="position">01<small> / 04</small></strong>
+          <span class="position-change" id="position-change">LEAD THE PACK</span>
+        </div>
+        <div class="hud-card timer-card">
+          <span class="hud-label">RACE TIME</span>
+          <strong id="race-time">00:00<span>.000</span></strong>
+          <span class="best-time">BEST <b id="best-time">--:--.---</b></span>
+        </div>
+      </section>
+
+      <div class="speedometer" id="speedometer">
+        <span class="speed-label">KM/H</span>
+        <strong id="speed-value">000</strong>
+        <div class="speed-line"><span id="speed-line"></span></div>
+        <div class="nitro-label"><span>NITRO</span><b id="nitro-value">100%</b></div>
+        <div class="nitro-track"><span id="nitro-bar"></span></div>
+      </div>
+
+      <div class="race-message" id="race-message" aria-live="assertive"></div>
+      <div class="mini-map" aria-label="Track map">
+        <svg class="track-map" id="track-map" viewBox="-100 -100 200 200" role="img" aria-label="Track layout">
+          <path class="track-map-path" id="track-map-path"></path>
+          <circle class="map-marker map-player" id="map-player" r="3.3"></circle>
+          <circle class="map-marker map-rival map-rival-one" id="map-rival-one" r="2.6"></circle>
+          <circle class="map-marker map-rival map-rival-two" id="map-rival-two" r="2.6"></circle>
+          <circle class="map-marker map-rival map-rival-three" id="map-rival-three" r="2.6"></circle>
+        </svg>
+        <span class="map-label" id="map-label">MIDNIGHT / 01</span>
+      </div>
+
+      <section class="intro-screen" id="intro-screen">
+        <div class="intro-content">
+          <div class="eyebrow"><span></span> NO RULES AFTER DARK <span></span></div>
+          <h1>OWN THE<br /><em>NIGHT.</em></h1>
+          <p class="intro-copy">One city. Three laps. No second chances.</p>
+          <div class="event-card">
+            <div class="event-icon">◈</div>
+            <div class="event-info"><span class="event-label">CHOOSE YOUR CIRCUIT</span>
+              <select id="track-select" aria-label="Select race track">
+                <option value="midnight">MIDNIGHT CIRCUIT</option>
+                <option value="dockside">DOCKSIDE SPRINT</option>
+                <option value="spine">DRAGON'S SPINE</option>
+              </select>
+              <small id="track-details">FLOWING LOOP · BALANCED LINES</small>
+            </div>
+            <div class="event-arrow">↗</div>
+          </div>
+          <button class="start-button" id="start-button"><span>START YOUR ENGINE</span><b>↗</b></button>
+          <div class="model-picker">
+            <span>YOUR RIDE, YOUR RULES</span>
+            <label class="upload-button" for="model-input">＋ LOAD YOUR CAR MODEL</label>
+            <input id="model-input" type="file" accept=".glb,model/gltf-binary" />
+          </div>
+          <div class="model-status" id="model-status">PROCEDURAL GT-R // READY TO RACE</div>
+        </div>
+        <div class="intro-footer"><span>01 — 03 <i></i> <span id="track-location">TOKYO / NEON DISTRICT</span></span><span>C TO CHANGE VIEW <b>↻</b></span></div>
+      </section>
+
+      <div class="controls-hint" id="controls-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>DRIVE</span><kbd>SHIFT</kbd><span>NITRO</span><kbd>SPACE</kbd><span>DRIFT</span><kbd>C</kbd><span>CAMERA</span></div>
+      <div class="touch-controls" aria-label="Touch driving controls">
+        <button data-control="left" aria-label="Steer left">←</button>
+        <button data-control="right" aria-label="Steer right">→</button>
+        <button data-control="brake" aria-label="Brake">▼</button>
+        <button data-control="accelerate" aria-label="Accelerate">▲</button>
+        <button data-control="nitro" aria-label="Nitro">N₂O</button>
+      </div>
+      <div class="pause-screen" id="pause-screen">
+        <div class="pause-card"><span class="eyebrow">TAKE A BREATHER</span><h2>RACE PAUSED</h2><p>Your rivals are waiting.</p><button id="resume-button">BACK TO THE RACE <b>↗</b></button><span class="pause-hint">PRESS <kbd>P</kbd> TO RESUME</span></div>
+      </div>
+      <div class="finish-screen" id="finish-screen">
+        <div class="finish-card"><span class="eyebrow" id="finish-track-name">CIRCUIT / RESULTS</span><h2 id="finish-title">RACE COMPLETE</h2><div class="finish-result"><span>FINISH POSITION</span><strong id="finish-position">01<span> / 04</span></strong></div><div class="finish-result"><span>YOUR TIME</span><strong id="finish-time">00:00<span>.000</span></strong></div><button id="race-again-button">RUN IT BACK <b>↗</b></button><button class="change-track-button" id="change-track-button">CHANGE CIRCUIT</button><label class="upload-button finish-upload" for="model-input">＋ LOAD A DIFFERENT CAR MODEL</label></div>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
