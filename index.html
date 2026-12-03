@@ -23,6 +23,7 @@
         <div class="top-actions">
           <button class="camera-button" id="camera-button" aria-label="Change camera view" title="Change camera view (C)">◉ <span>CHASE</span><kbd>C</kbd></button>
           <button class="sound-button" id="sound-toggle" aria-label="Toggle sound" title="Toggle sound">♫ <span>SOUND ON</span></button>
+          <button class="utility-button" id="settings-button" aria-label="Graphics and game settings" title="Settings">⚙</button>
         </div>
       </header>
 
@@ -82,9 +83,14 @@
             <div class="event-arrow">↗</div>
           </div>
           <button class="start-button" id="start-button"><span>START YOUR ENGINE</span><b>↗</b></button>
+          <button class="online-button" id="online-button">◉ <span>ONLINE RACE</span><b>CONNECT A FRIEND</b></button>
+          <div class="garage-tools">
+            <button id="editor-button">＋ TRACK EDITOR</button>
+            <button id="leaderboard-button">◷ PERSONAL BESTS</button>
+          </div>
           <div class="model-picker">
             <span>YOUR RIDE, YOUR RULES</span>
-            <label class="upload-button" for="model-input">＋ ADD A MODEL TO YOUR BOT FLEET</label>
+            <label class="upload-button" for="model-input">＋ ADD A MODEL TO THE LIBRARY</label>
             <input id="model-input" type="file" accept=".glb,model/gltf-binary" />
           </div>
           <div class="model-status" id="model-status">PROCEDURAL GT-R // READY TO RACE</div>
@@ -99,13 +105,78 @@
         <button data-control="brake" aria-label="Brake">▼</button>
         <button data-control="accelerate" aria-label="Accelerate">▲</button>
         <button data-control="nitro" aria-label="Nitro">N₂O</button>
+        <button data-control="drift" aria-label="Drift">DRIFT</button>
       </div>
       <div class="pause-screen" id="pause-screen">
         <div class="pause-card"><span class="eyebrow">TAKE A BREATHER</span><h2>RACE PAUSED</h2><p>Your rivals are waiting.</p><button id="resume-button">BACK TO THE RACE <b>↗</b></button><span class="pause-hint">PRESS <kbd>P</kbd> TO RESUME</span></div>
       </div>
       <div class="finish-screen" id="finish-screen">
-        <div class="finish-card"><span class="eyebrow" id="finish-track-name">CIRCUIT / RESULTS</span><h2 id="finish-title">RACE COMPLETE</h2><div class="finish-result"><span>FINISH POSITION</span><strong id="finish-position">01<span> / 04</span></strong></div><div class="finish-result"><span>YOUR TIME</span><strong id="finish-time">00:00<span>.000</span></strong></div><button id="race-again-button">RUN IT BACK <b>↗</b></button><button class="change-track-button" id="change-track-button">CHANGE CIRCUIT</button><label class="upload-button finish-upload" for="model-input">＋ ADD A MODEL TO YOUR BOT FLEET</label></div>
+        <div class="finish-card"><span class="eyebrow" id="finish-track-name">CIRCUIT / RESULTS</span><h2 id="finish-title">RACE COMPLETE</h2><div class="finish-result"><span>FINISH POSITION</span><strong id="finish-position">01<span> / 04</span></strong></div><div class="finish-result"><span>YOUR TIME</span><strong id="finish-time">00:00<span>.000</span></strong></div><button id="race-again-button">RUN IT BACK <b>↗</b></button><button class="change-track-button" id="change-track-button">CHANGE CIRCUIT</button><label class="upload-button finish-upload" for="model-input">＋ ADD A MODEL TO THE LIBRARY</label></div>
       </div>
+
+      <section class="tool-screen" id="editor-screen" aria-label="Track editor" aria-hidden="true">
+        <div class="tool-panel editor-panel">
+          <div class="tool-heading"><div><span class="eyebrow">BUILD YOUR CIRCUIT</span><h2>TRACK EDITOR</h2></div><button class="close-tool" data-close-tool aria-label="Close track editor">×</button></div>
+          <p class="tool-description">Click the map to place racing-line points. Closed circuits need at least 6 points.</p>
+          <svg class="editor-map" id="editor-map" viewBox="-150 -150 300 300" role="application" aria-label="Click to place track points"><path id="editor-path" d=""></path><g id="editor-points"></g></svg>
+          <div class="editor-controls">
+            <label>TRACK NAME<input id="editor-name" maxlength="28" value="MY NIGHT RUN" /></label>
+            <label>ROAD WIDTH<select id="editor-width"><option value="38">NARROW</option><option value="48" selected>STANDARD</option><option value="60">WIDE</option></select></label>
+            <label>NEON COLOR<input id="editor-color" type="color" value="#38f5e1" /></label>
+          </div>
+          <div class="editor-actions"><button id="editor-undo">↶ UNDO</button><button id="editor-clear">CLEAR</button><button id="editor-save">SAVE CIRCUIT</button><button id="editor-export">EXPORT</button><label class="import-track">IMPORT<input id="editor-import" type="file" accept="application/json,.json" /></label></div>
+          <div class="tool-status" id="editor-status">0 CONTROL POINTS</div>
+        </div>
+      </section>
+
+      <section class="tool-screen" id="online-screen" aria-label="Online race room" aria-hidden="true">
+        <div class="tool-panel online-panel">
+          <div class="tool-heading"><div><span class="eyebrow">DIRECT PEER-TO-PEER</span><h2>ONLINE RACE</h2></div><button class="close-tool" data-close-tool aria-label="Close online panel">×</button></div>
+          <p class="tool-description">Create a room, exchange the connection codes with a friend, then race over a direct encrypted WebRTC connection. No account or game server required.</p>
+          <div class="online-state"><span class="live-dot" id="online-dot"></span><span id="online-status">NOT CONNECTED</span></div>
+          <div class="online-actions"><button id="host-room">CREATE ROOM</button><button id="join-room">JOIN WITH OFFER</button><button id="disconnect-room">DISCONNECT</button></div>
+          <label class="code-label">CONNECTION CODE<textarea id="connection-code" rows="5" spellcheck="false" placeholder="Create a room or paste your friend's offer code here"></textarea></label>
+          <div class="online-actions"><button id="copy-code">COPY CODE</button><button id="apply-code">APPLY CODE / ANSWER</button></div>
+          <div class="tool-status" id="online-help">Host: create room, copy offer to friend, then paste their answer here. Guest: paste host offer, join, and send your answer back.</div>
+        </div>
+      </section>
+
+      <section class="tool-screen" id="settings-screen" aria-label="Game settings" aria-hidden="true">
+        <div class="tool-panel settings-panel">
+          <div class="tool-heading"><div><span class="eyebrow">TUNE YOUR EXPERIENCE</span><h2>SETTINGS</h2></div><button class="close-tool" data-close-tool aria-label="Close settings">×</button></div>
+          <div class="settings-group"><h3>GRAPHICS</h3>
+            <label class="setting-row">QUALITY PRESET<select id="quality-select"><option value="low">PERFORMANCE</option><option value="medium" selected>BALANCED</option><option value="high">ULTRA</option></select></label>
+            <label class="setting-row">RENDER SCALE <span id="scale-value">100%</span><input id="scale-setting" type="range" min="50" max="150" value="100" /></label>
+            <label class="setting-row">BLOOM <input id="bloom-setting" type="checkbox" checked /></label>
+            <label class="setting-row">DYNAMIC SHADOWS <input id="shadow-setting" type="checkbox" checked /></label>
+            <label class="setting-row">ENVIRONMENT FOG <input id="fog-setting" type="checkbox" checked /></label>
+            <label class="setting-row">BLOOM INTENSITY <span id="bloom-value">72%</span><input id="bloom-strength" type="range" min="0" max="150" value="72" /></label>
+          </div>
+          <div class="settings-group"><h3>RACE & AUDIO</h3>
+            <label class="setting-row">LAPS TO WIN<select id="laps-setting"><option value="1">1 LAP</option><option value="2">2 LAPS</option><option value="3" selected>3 LAPS</option><option value="5">5 LAPS</option></select></label>
+            <label class="setting-row">MASTER VOLUME <span id="volume-value">75%</span><input id="volume-setting" type="range" min="0" max="100" value="75" /></label>
+          </div>
+          <div class="settings-group"><h3>MY CAR</h3>
+            <label class="setting-row">PLAYER MODEL MODE<select id="player-model-mode"><option value="fixed">SELECTED MODEL</option><option value="random">RANDOM EACH RACE</option></select></label>
+            <label class="setting-row">PLAYER MODEL<select id="player-model-select"></select></label>
+          </div>
+          <div class="settings-group"><h3>ENEMY FLEET</h3>
+            <label class="setting-row">FLEET MODEL MODE<select id="fleet-model-mode"><option value="random">RANDOMIZE FLEET</option><option value="fixed">CHOOSE EACH RIVAL</option></select></label>
+            <label class="setting-row">GHOST<select id="rival-model-0"></select></label>
+            <label class="setting-row">SWITCH<select id="rival-model-1"></select></label>
+            <label class="setting-row">REDLINE<select id="rival-model-2"></select></label>
+          </div>
+          <label class="setting-row">UPLOADED MODEL FRONT<select id="upload-model-facing"><option value="standard">STANDARD (-Z)</option><option value="reverse">REVERSED (+Z)</option></select></label>
+          <label class="setting-row">UPRIGHT CORRECTION<select id="upload-model-roll"><option value="normal">NORMAL</option><option value="flip">FLIP 180°</option></select></label>
+          <label class="upload-button garage-upload" for="model-input">＋ ADD A MODEL TO THE MODEL LIBRARY</label>
+          <div class="garage-status" id="garage-status">4 MODELS AVAILABLE</div>
+          <button class="reset-settings" id="reset-settings">RESET DEFAULTS</button>
+        </div>
+      </section>
+
+      <section class="tool-screen" id="records-screen" aria-label="Personal best times" aria-hidden="true">
+        <div class="tool-panel records-panel"><div class="tool-heading"><div><span class="eyebrow">YOUR FASTEST LAPS</span><h2>PERSONAL BESTS</h2></div><button class="close-tool" data-close-tool aria-label="Close records">×</button></div><div id="records-list" class="records-list"></div><button class="reset-settings" id="clear-records">CLEAR RECORDS</button></div>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

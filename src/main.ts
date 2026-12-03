@@ -36,10 +36,11 @@ renderer.toneMappingExposure = 1.22;
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.72, 0.62, 0.83));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.72, 0.62, 0.83);
+composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
-const LAPS_TO_WIN = 3;
+let LAPS_TO_WIN = 3;
 const TRACK_SAMPLE_COUNT = 448;
 const TRACK_SCALE = 1.3;
 const clock = new THREE.Clock();
@@ -288,7 +289,7 @@ function buildTrack(definition: TrackDefinition): TrackRuntime {
   };
 }
 
-const tracks = trackDefinitions.map(buildTrack);
+let tracks = trackDefinitions.map(buildTrack);
 let activeTrack = tracks[0];
 
 const lampPoleMaterial = new THREE.MeshStandardMaterial({ color: 0x303d50, metalness: 0.8, roughness: 0.3 });
@@ -478,11 +479,14 @@ function makeCar(color: number, accent: number): { root: THREE.Group; wheels: TH
   return { root, wheels };
 }
 
-type CarVisual = ReturnType<typeof makeCar>;
+type CarVisual = ReturnType<typeof makeCar> & { model?: THREE.Group };
 type CarModelOption = {
   name: string;
   template?: THREE.Group;
   create?: () => CarVisual;
+  uploaded?: boolean;
+  uploadedScale?: number;
+  uploadedPosition?: THREE.Vector3;
 };
 
 const availableCarModels: CarModelOption[] = [
@@ -495,14 +499,16 @@ const availableCarModels: CarModelOption[] = [
 function instantiateModel(option: CarModelOption): CarVisual {
   if (option.create) return option.create();
   if (!option.template) throw new Error(`Car model "${option.name}" has no model source.`);
-  const root = option.template.clone(true);
-  root.traverse((node) => {
+  const model = option.template.clone(true);
+  model.traverse((node) => {
     if (node instanceof THREE.Mesh) {
       node.castShadow = true;
       node.receiveShadow = true;
     }
   });
-  return { root, wheels: [] };
+  const root = new THREE.Group();
+  root.add(model);
+  return { root, wheels: [], model };
 }
 
 const playerRig = new THREE.Group();
@@ -604,6 +610,35 @@ for (const spec of rivalSpecs) {
   });
 }
 let playerLaneOffset = 0;
+let playerModelMode: 'fixed' | 'random' = 'fixed';
+let fleetModelMode: 'random' | 'fixed' = 'random';
+let playerModelIndex = 0;
+const rivalModelIndexes = [0, 1, 2];
+
+function replacePlayerModel(option: CarModelOption): void {
+  playerRig.remove(playerVisual.root);
+  if (playerModelOption.create) disposeObject(playerVisual.root);
+  playerModelOption = option;
+  playerVisual = instantiateModel(option);
+  playerRig.add(playerVisual.root);
+}
+
+function applyPlayerRaceModel(): void {
+  const options = [...availableCarModels];
+  if (options.length === 0) return;
+  const index = playerModelMode === 'random'
+    ? Math.floor(Math.random() * options.length)
+    : THREE.MathUtils.clamp(playerModelIndex, 0, options.length - 1);
+  replacePlayerModel(options[index]);
+}
+
+function replaceRivalModel(rival: Rival, option: CarModelOption): void {
+  rival.rig.remove(rival.visual.root);
+  if (rival.modelOption.create) disposeObject(rival.visual.root);
+  rival.modelOption = option;
+  rival.visual = instantiateModel(option);
+  rival.rig.add(rival.visual.root);
+}
 
 function randomizeRivalModels(): void {
   const modelOptions = [...availableCarModels];
@@ -613,12 +648,18 @@ function randomizeRivalModels(): void {
     [modelOptions[i], modelOptions[swapIndex]] = [modelOptions[swapIndex], modelOptions[i]];
   }
   rivals.forEach((rival, index) => {
-    rival.rig.remove(rival.visual.root);
-    if (rival.modelOption.create) disposeObject(rival.visual.root);
-    const option = modelOptions[index % modelOptions.length];
-    rival.modelOption = option;
-    rival.visual = instantiateModel(option);
-    rival.rig.add(rival.visual.root);
+    replaceRivalModel(rival, modelOptions[index % modelOptions.length]);
+  });
+}
+
+function applyFleetModels(): void {
+  if (fleetModelMode === 'random') {
+    randomizeRivalModels();
+    return;
+  }
+  rivals.forEach((rival, index) => {
+    const option = availableCarModels[THREE.MathUtils.clamp(rivalModelIndexes[index], 0, availableCarModels.length - 1)];
+    if (option) replaceRivalModel(rival, option);
   });
 }
 
@@ -934,7 +975,8 @@ function cycleCamera(): void {
 
 function startRace(): void {
   selectTrack(activeTrack.id);
-  randomizeRivalModels();
+  applyPlayerRaceModel();
+  applyFleetModels();
   phase = 'countdown';
   countdown = 3;
   raceTime = 0;
@@ -984,6 +1026,7 @@ function finishRace(): void {
   finishScreen.classList.add('visible');
   setHudVisibility(false);
   hideMessage();
+  persistRecords();
 }
 
 function getRacePosition(): number {
@@ -1010,7 +1053,28 @@ function disposeObject(root: THREE.Object3D): void {
   for (const texture of textures) texture.dispose();
 }
 
-function installCarModel(model: THREE.Group, name: string, status: string): boolean {
+function orientUploadedModel(
+  model: THREE.Group,
+  scale: number,
+  basePosition: THREE.Vector3,
+  reverseFacing: boolean,
+  flipUpright: boolean,
+): void {
+  const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), reverseFacing ? Math.PI : 0);
+  const roll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), flipUpright ? Math.PI : 0);
+  model.scale.setScalar(scale);
+  model.position.copy(basePosition);
+  model.quaternion.copy(yaw.multiply(roll));
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  const center = bounds.getCenter(new THREE.Vector3());
+  model.position.x -= center.x;
+  model.position.y -= bounds.min.y;
+  model.position.z -= center.z;
+  model.updateMatrixWorld(true);
+}
+
+function installCarModel(model: THREE.Group, name: string, status: string, uploaded = false): boolean {
   const bounds = new THREE.Box3().setFromObject(model);
   const size = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
@@ -1021,7 +1085,8 @@ function installCarModel(model: THREE.Group, name: string, status: string): bool
   }
   const scale = 5.2 / longestSide;
   model.scale.multiplyScalar(scale);
-  model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+  const basePosition = new THREE.Vector3(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+  model.position.copy(basePosition);
   model.traverse((node) => {
     if (node instanceof THREE.Mesh) {
       node.castShadow = true;
@@ -1034,15 +1099,21 @@ function installCarModel(model: THREE.Group, name: string, status: string): bool
     uniqueName = `${name} #${suffix}`;
     suffix += 1;
   }
-  const option: CarModelOption = { name: uniqueName, template: model };
+  const option: CarModelOption = { name: uniqueName, template: model, uploaded, uploadedScale: scale, uploadedPosition: basePosition };
+  if (uploaded) {
+    orientUploadedModel(
+      model,
+      scale,
+      basePosition,
+      byId<HTMLSelectElement>('upload-model-facing').value === 'reverse',
+      byId<HTMLSelectElement>('upload-model-roll').value === 'flip',
+    );
+  }
   availableCarModels.push(option);
-  playerRig.remove(playerVisual.root);
-  if (playerModelOption.create) disposeObject(playerVisual.root);
-  playerModelOption = option;
-  playerVisual = instantiateModel(option);
-  playerRig.add(playerVisual.root);
-  randomizeRivalModels();
+  populateGarageSelectors();
+  applyGarageSettings();
   modelStatus.textContent = status.replace(name, uniqueName);
+  byId('garage-status').textContent = `${availableCarModels.length} MODELS AVAILABLE`;
   return true;
 }
 
@@ -1063,7 +1134,7 @@ function loadCarModel(file: File): void {
         return;
       }
       const modelName = file.name.replace(/\.glb$/i, '').toUpperCase();
-      if (!installCarModel(gltf.scene, modelName, `LOADED ${modelName} // ADDED TO BOT FLEET`)) {
+      if (!installCarModel(gltf.scene, modelName, `LOADED ${modelName} // ADDED TO MODEL LIBRARY`, true)) {
         modelStatus.textContent = 'THAT MODEL HAS NO VISIBLE GEOMETRY';
       }
     },
@@ -1095,7 +1166,7 @@ function loadFactoryCar(): void {
             disposeObject(model);
             return;
           }
-          if (!installCarModel(model, 'TOYOTA AE86 TRUENO', 'TOYOTA AE86 TRUENO // BOT FLEET READY')) {
+          if (!installCarModel(model, 'TOYOTA AE86 TRUENO', 'TOYOTA AE86 TRUENO // ADDED TO MODEL LIBRARY')) {
             modelStatus.textContent = 'AE86 MODEL HAS NO VISIBLE GEOMETRY';
           }
         },
@@ -1304,6 +1375,505 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('.touch-contro
   button.addEventListener('pointercancel', release);
   button.addEventListener('lostpointercapture', release);
 }
+
+type CustomTrackData = {
+  id: string;
+  name: string;
+  width: number;
+  accent: string;
+  points: [number, number][];
+};
+
+const CUSTOM_TRACK_KEY = 'neon-afterdrive.custom-tracks.v1';
+const RECORDS_KEY = 'neon-afterdrive.records.v1';
+const SETTINGS_KEY = 'neon-afterdrive.settings.v1';
+const customTrackStore = (): CustomTrackData[] => {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_TRACK_KEY) ?? '[]') as CustomTrackData[]; }
+  catch { return []; }
+};
+
+for (const saved of customTrackStore()) {
+  if (tracks.some((track) => track.id === saved.id)) continue;
+  const accent = Number.parseInt(saved.accent.replace('#', ''), 16) || 0x38f5e1;
+  const runtime = buildTrack({
+    id: saved.id,
+    name: saved.name,
+    location: 'CUSTOM / LOCAL CIRCUIT',
+    detail: 'CREATED IN TRACK EDITOR',
+    width: saved.width,
+    accent,
+    centerline: saved.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+  });
+  tracks = [...tracks, runtime];
+  const option = document.createElement('option');
+  option.value = runtime.id;
+  option.textContent = runtime.name;
+  trackSelect.append(option);
+}
+
+function openTool(id: string): void {
+  document.querySelectorAll('.tool-screen').forEach((screen) => screen.classList.remove('visible'));
+  const screen = byId(id);
+  screen.classList.add('visible');
+  screen.setAttribute('aria-hidden', 'false');
+}
+
+function closeTools(): void {
+  document.querySelectorAll('.tool-screen').forEach((screen) => {
+    screen.classList.remove('visible');
+    screen.setAttribute('aria-hidden', 'true');
+  });
+}
+
+for (const closeButton of document.querySelectorAll<HTMLButtonElement>('[data-close-tool]')) {
+  closeButton.addEventListener('click', closeTools);
+}
+
+byId('settings-button').addEventListener('click', () => openTool('settings-screen'));
+byId('editor-button').addEventListener('click', () => openTool('editor-screen'));
+byId('online-button').addEventListener('click', () => openTool('online-screen'));
+byId('leaderboard-button').addEventListener('click', () => {
+  renderRecords();
+  openTool('records-screen');
+});
+
+function persistRecords(): void {
+  localStorage.setItem(RECORDS_KEY, JSON.stringify(Object.fromEntries(bestTimes)));
+}
+
+try {
+  const storedRecords = JSON.parse(localStorage.getItem(RECORDS_KEY) ?? '{}') as Record<string, number>;
+  for (const [trackId, time] of Object.entries(storedRecords)) bestTimes.set(trackId, time);
+} catch { /* Ignore malformed local records. */ }
+
+function renderRecords(): void {
+  const list = byId('records-list');
+  if (bestTimes.size === 0) {
+    list.innerHTML = '<div class="record-row"><span>NO PERSONAL BESTS YET</span><strong>--:--.---</strong></div>';
+    return;
+  }
+  list.innerHTML = tracks
+    .filter((track) => bestTimes.has(track.id))
+    .map((track) => `<div class="record-row"><span>${track.name}</span><strong>${formatTime(bestTimes.get(track.id)!)}</strong></div>`)
+    .join('');
+}
+
+byId('clear-records').addEventListener('click', () => {
+  bestTimes.clear();
+  localStorage.removeItem(RECORDS_KEY);
+  renderRecords();
+});
+
+let editorPoints: [number, number][] = [];
+const editorSvg = bySvgId<SVGSVGElement>('editor-map');
+const editorPath = bySvgId<SVGPathElement>('editor-path');
+const editorPointsGroup = byId('editor-points');
+
+function renderEditor(): void {
+  editorPath.setAttribute('d', editorPoints.length < 2 ? '' : `M ${editorPoints.map(([x, y]) => `${x} ${y}`).join(' L ')} Z`);
+  editorPointsGroup.innerHTML = editorPoints.map(([x, y], index) =>
+    `<circle cx="${x}" cy="${y}" r="5" data-editor-index="${index}"></circle>`).join('');
+  byId('editor-status').textContent = `${editorPoints.length} CONTROL POINTS${editorPoints.length >= 6 ? ' // READY TO SAVE' : ' // ADD 6+'}`;
+}
+
+editorSvg.addEventListener('click', (event) => {
+  const target = event.target as Element;
+  if (target.matches('circle')) return;
+  const rect = editorSvg.getBoundingClientRect();
+  const x = THREE.MathUtils.clamp(((event.clientX - rect.left) / rect.width) * 300 - 150, -140, 140);
+  const y = THREE.MathUtils.clamp(((event.clientY - rect.top) / rect.height) * 300 - 150, -140, 140);
+  editorPoints.push([Math.round(x), Math.round(y)]);
+  renderEditor();
+});
+
+byId('editor-undo').addEventListener('click', () => { editorPoints.pop(); renderEditor(); });
+byId('editor-clear').addEventListener('click', () => { editorPoints = []; renderEditor(); });
+
+byId('editor-save').addEventListener('click', () => {
+  if (editorPoints.length < 6) {
+    byId('editor-status').textContent = 'A CLOSED CIRCUIT NEEDS AT LEAST 6 POINTS';
+    return;
+  }
+  const name = byId<HTMLInputElement>('editor-name').value.trim().toUpperCase() || 'MY NIGHT RUN';
+  const width = Number(byId<HTMLSelectElement>('editor-width').value);
+  const accent = byId<HTMLInputElement>('editor-color').value;
+  const id = `custom-${Date.now().toString(36)}`;
+  const saved: CustomTrackData = { id, name, width, accent, points: editorPoints.map(([x, z]) => [x, z]) };
+  const store = customTrackStore();
+  store.push(saved);
+  localStorage.setItem(CUSTOM_TRACK_KEY, JSON.stringify(store));
+  const runtime = buildTrack({
+    id, name, location: 'CUSTOM / LOCAL CIRCUIT', detail: 'CREATED IN TRACK EDITOR', width,
+    accent: Number.parseInt(accent.replace('#', ''), 16),
+    centerline: saved.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+  });
+  tracks = [...tracks, runtime];
+  const option = document.createElement('option');
+  option.value = id;
+  option.textContent = name;
+  trackSelect.append(option);
+  selectTrack(id);
+  byId('editor-status').textContent = `${name} SAVED AND SELECTED`;
+});
+
+byId('editor-export').addEventListener('click', () => {
+  const data: CustomTrackData = {
+    id: `track-${Date.now().toString(36)}`,
+    name: byId<HTMLInputElement>('editor-name').value.trim().toUpperCase() || 'EXPORTED TRACK',
+    width: Number(byId<HTMLSelectElement>('editor-width').value),
+    accent: byId<HTMLInputElement>('editor-color').value,
+    points: editorPoints,
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+});
+
+byId<HTMLInputElement>('editor-import').addEventListener('change', (event) => {
+  const file = (event.currentTarget as HTMLInputElement).files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result)) as CustomTrackData;
+      if (!Array.isArray(data.points) || data.points.length < 6) throw new Error('Invalid track');
+      editorPoints = data.points.map(([x, z]) => [Number(x), Number(z)]);
+      byId<HTMLInputElement>('editor-name').value = data.name;
+      byId<HTMLInputElement>('editor-color').value = data.accent;
+      byId<HTMLSelectElement>('editor-width').value = String(data.width);
+      renderEditor();
+    } catch { byId('editor-status').textContent = 'INVALID TRACK FILE'; }
+  };
+  reader.readAsText(file);
+});
+
+renderEditor();
+
+function applySettings(): void {
+  const quality = byId<HTMLSelectElement>('quality-select').value;
+  const scale = Number(byId<HTMLInputElement>('scale-setting').value) / 100;
+  const pixelRatioCap = quality === 'low' ? 1 : quality === 'medium' ? 1.35 : 1.6;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap) * scale);
+  renderer.shadowMap.enabled = byId<HTMLInputElement>('shadow-setting').checked;
+  moon.castShadow = renderer.shadowMap.enabled;
+  scene.fog = byId<HTMLInputElement>('fog-setting').checked
+    ? new THREE.FogExp2(0x080c16, quality === 'low' ? 0.0024 : 0.0019)
+    : null;
+  bloomPass.enabled = byId<HTMLInputElement>('bloom-setting').checked;
+  bloomPass.strength = Number(byId<HTMLInputElement>('bloom-strength').value) / 100;
+  LAPS_TO_WIN = Number(byId<HTMLSelectElement>('laps-setting').value);
+  const volume = Number(byId<HTMLInputElement>('volume-setting').value) / 100;
+  if (audioMaster) audioMaster.gain.setTargetAtTime(soundOn ? volume * 0.1 : 0, audioContext?.currentTime ?? 0, 0.08);
+  byId('scale-value').textContent = `${Math.round(scale * 100)}%`;
+  byId('bloom-value').textContent = `${byId<HTMLInputElement>('bloom-strength').value}%`;
+  byId('volume-value').textContent = `${byId<HTMLInputElement>('volume-setting').value}%`;
+  resize();
+}
+
+function saveSettings(): void {
+  const ids = ['quality-select','scale-setting','bloom-setting','shadow-setting','fog-setting','bloom-strength','laps-setting','volume-setting'];
+  const values: Record<string, string | boolean> = {};
+  for (const id of ids) {
+    const control = byId<HTMLInputElement | HTMLSelectElement>(id);
+    values[id] = control instanceof HTMLInputElement && control.type === 'checkbox' ? control.checked : control.value;
+  }
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(values));
+}
+
+try {
+  const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Record<string, string | boolean>;
+  for (const [id, value] of Object.entries(stored)) {
+    const control = byId<HTMLInputElement | HTMLSelectElement>(id);
+    if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = Boolean(value);
+    else control.value = String(value);
+  }
+} catch { /* Ignore malformed settings. */ }
+
+for (const id of ['quality-select','scale-setting','bloom-setting','shadow-setting','fog-setting','bloom-strength','laps-setting','volume-setting']) {
+  byId(id).addEventListener('change', () => { applySettings(); saveSettings(); });
+  byId(id).addEventListener('input', () => { applySettings(); saveSettings(); });
+}
+
+byId('reset-settings').addEventListener('click', () => {
+  localStorage.removeItem(SETTINGS_KEY);
+  byId<HTMLSelectElement>('quality-select').value = 'medium';
+  byId<HTMLInputElement>('scale-setting').value = '100';
+  byId<HTMLInputElement>('bloom-setting').checked = true;
+  byId<HTMLInputElement>('shadow-setting').checked = true;
+  byId<HTMLInputElement>('fog-setting').checked = true;
+  byId<HTMLInputElement>('bloom-strength').value = '72';
+  byId<HTMLSelectElement>('laps-setting').value = '3';
+  byId<HTMLInputElement>('volume-setting').value = '75';
+  applySettings();
+  localStorage.removeItem(GARAGE_KEY);
+  byId<HTMLSelectElement>('player-model-mode').value = 'fixed';
+  byId<HTMLSelectElement>('fleet-model-mode').value = 'random';
+  byId<HTMLSelectElement>('upload-model-facing').value = 'standard';
+  byId<HTMLSelectElement>('upload-model-roll').value = 'normal';
+  playerModelIndex = 0;
+  rivalModelIndexes.splice(0, rivalModelIndexes.length, 0, 1, 2);
+  populateGarageSelectors();
+  applyGarageSettings();
+});
+applySettings();
+
+const GARAGE_KEY = 'neon-afterdrive.garage.v1';
+
+function populateGarageSelectors(): void {
+  const names = availableCarModels.map((option) => option.name);
+  const populate = (id: string, selectedIndex: number): void => {
+    const select = byId<HTMLSelectElement>(id);
+    select.innerHTML = names.map((name, index) => `<option value="${index}">${name}</option>`).join('');
+    select.value = String(selectedIndex);
+  };
+  populate('player-model-select', playerModelIndex);
+  populate('rival-model-0', rivalModelIndexes[0]);
+  populate('rival-model-1', rivalModelIndexes[1]);
+  populate('rival-model-2', rivalModelIndexes[2]);
+  byId('garage-status').textContent = `${availableCarModels.length} MODELS AVAILABLE`;
+}
+
+function applyUploadedModelFacing(): void {
+  const reverseFacing = byId<HTMLSelectElement>('upload-model-facing').value === 'reverse';
+  const flipUpright = byId<HTMLSelectElement>('upload-model-roll').value === 'flip';
+  for (const option of availableCarModels) {
+    if (option.uploaded && option.template && option.uploadedScale && option.uploadedPosition) {
+      orientUploadedModel(option.template, option.uploadedScale, option.uploadedPosition, reverseFacing, flipUpright);
+    }
+  }
+  if (playerModelOption.uploaded && playerModelOption.uploadedScale && playerModelOption.uploadedPosition) {
+    if (playerVisual.model) {
+      orientUploadedModel(playerVisual.model, playerModelOption.uploadedScale, playerModelOption.uploadedPosition, reverseFacing, flipUpright);
+    }
+  }
+  for (const rival of rivals) {
+    if (rival.modelOption.uploaded && rival.modelOption.uploadedScale && rival.modelOption.uploadedPosition) {
+      if (rival.visual.model) {
+        orientUploadedModel(rival.visual.model, rival.modelOption.uploadedScale, rival.modelOption.uploadedPosition, reverseFacing, flipUpright);
+      }
+    }
+  }
+}
+
+function applyGarageSettings(): void {
+  playerModelMode = byId<HTMLSelectElement>('player-model-mode').value as 'fixed' | 'random';
+  fleetModelMode = byId<HTMLSelectElement>('fleet-model-mode').value as 'random' | 'fixed';
+  playerModelIndex = Number(byId<HTMLSelectElement>('player-model-select').value);
+  for (let index = 0; index < rivals.length; index += 1) {
+    rivalModelIndexes[index] = Number(byId<HTMLSelectElement>(`rival-model-${index}`).value);
+  }
+  if (playerModelMode === 'fixed') {
+    const option = availableCarModels[playerModelIndex];
+    if (option) replacePlayerModel(option);
+  }
+  applyFleetModels();
+}
+
+function saveGarageSettings(): void {
+  localStorage.setItem(GARAGE_KEY, JSON.stringify({
+    playerModelMode,
+    fleetModelMode,
+    playerModelIndex,
+    rivalModelIndexes,
+    uploadModelFacing: byId<HTMLSelectElement>('upload-model-facing').value,
+    uploadModelRoll: byId<HTMLSelectElement>('upload-model-roll').value,
+  }));
+}
+
+try {
+  const garage = JSON.parse(localStorage.getItem(GARAGE_KEY) ?? '{}') as {
+    playerModelMode?: 'fixed' | 'random';
+    fleetModelMode?: 'random' | 'fixed';
+    playerModelIndex?: number;
+    rivalModelIndexes?: number[];
+    uploadModelFacing?: 'standard' | 'reverse';
+    uploadModelRoll?: 'normal' | 'flip';
+  };
+  if (garage.playerModelMode) playerModelMode = garage.playerModelMode;
+  if (garage.fleetModelMode) fleetModelMode = garage.fleetModelMode;
+  if (Number.isFinite(garage.playerModelIndex)) playerModelIndex = Number(garage.playerModelIndex);
+  if (garage.rivalModelIndexes) {
+    garage.rivalModelIndexes.forEach((index, rivalIndex) => {
+      if (rivalIndex < rivalModelIndexes.length) rivalModelIndexes[rivalIndex] = index;
+    });
+  }
+  byId<HTMLSelectElement>('player-model-mode').value = playerModelMode;
+  byId<HTMLSelectElement>('fleet-model-mode').value = fleetModelMode;
+  if (garage.uploadModelFacing) byId<HTMLSelectElement>('upload-model-facing').value = garage.uploadModelFacing;
+  if (garage.uploadModelRoll) byId<HTMLSelectElement>('upload-model-roll').value = garage.uploadModelRoll;
+} catch { /* Ignore malformed garage settings. */ }
+
+populateGarageSelectors();
+for (const id of ['player-model-mode','fleet-model-mode','player-model-select','rival-model-0','rival-model-1','rival-model-2']) {
+  byId(id).addEventListener('change', () => {
+    applyGarageSettings();
+    saveGarageSettings();
+  });
+}
+const updateUploadedOrientation = (): void => {
+  applyUploadedModelFacing();
+  saveGarageSettings();
+};
+byId('upload-model-facing').addEventListener('change', updateUploadedOrientation);
+byId('upload-model-roll').addEventListener('change', updateUploadedOrientation);
+applyGarageSettings();
+
+let peerConnection: RTCPeerConnection | undefined;
+let peerChannel: RTCDataChannel | undefined;
+let remotePlayer: { rig: THREE.Group; visual: CarVisual } | undefined;
+
+function setOnlineStatus(status: string, connected = false): void {
+  byId('online-status').textContent = status;
+  byId('online-dot').style.background = connected ? '#38f5e1' : '#ff3879';
+  byId('online-dot').style.boxShadow = connected ? '0 0 12px #38f5e1' : '0 0 12px #ff3879';
+}
+
+function ensureRemotePlayer(): void {
+  if (remotePlayer) return;
+  const visual = makeCar(0x2b83ff, 0x67a4ff);
+  const rig = new THREE.Group();
+  rig.add(visual.root);
+  scene.add(rig);
+  remotePlayer = { rig, visual };
+}
+
+function setupPeerChannel(channel: RTCDataChannel): void {
+  peerChannel = channel;
+  channel.onopen = () => {
+    setOnlineStatus('CONNECTED // DIRECT LINK', true);
+    ensureRemotePlayer();
+    channel.send(JSON.stringify({ type: 'sync', track: activeTrack.id, progress: playerProgress, lane: playerLaneOffset, speed: playerSpeed }));
+  };
+  channel.onclose = () => setOnlineStatus('DISCONNECTED', false);
+  channel.onmessage = (event) => {
+    try {
+      const message = JSON.parse(String(event.data)) as { type?: string; track?: string; progress?: number; lane?: number; speed?: number };
+      if (message.type !== 'sync') return;
+      if (message.track) {
+        const track = tracks.find((entry) => entry.id === message.track);
+        if (track) selectTrack(track.id);
+      }
+      ensureRemotePlayer();
+      if (remotePlayer && Number.isFinite(message.progress) && Number.isFinite(message.lane)) {
+        placeRacer(remotePlayer.rig, message.progress ?? 0, THREE.MathUtils.clamp(message.lane ?? 0, -activeTrack.width / 2, activeTrack.width / 2));
+      }
+    } catch { /* Ignore malformed peer packets. */ }
+  };
+}
+
+function makePeerConnection(): RTCPeerConnection {
+  if (peerConnection) peerConnection.close();
+  peerConnection = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  peerConnection.onconnectionstatechange = () => {
+    if (peerConnection?.connectionState === 'disconnected' || peerConnection?.connectionState === 'failed') {
+      setOnlineStatus('CONNECTION LOST', false);
+    }
+  };
+  return peerConnection;
+}
+
+async function waitForIceGathering(connection: RTCPeerConnection): Promise<void> {
+  if (connection.iceGatheringState === 'complete') return;
+  await new Promise<void>((resolve) => {
+    const timeout = window.setTimeout(resolve, 2500);
+    connection.addEventListener('icegatheringstatechange', () => {
+      if (connection.iceGatheringState === 'complete') {
+        window.clearTimeout(timeout);
+        resolve();
+      }
+    });
+  });
+}
+
+byId('host-room').addEventListener('click', async () => {
+  try {
+    const connection = makePeerConnection();
+    setupPeerChannel(connection.createDataChannel('neon-afterdrive', { ordered: true }));
+    setOnlineStatus('CREATING ROOM OFFER…', false);
+    const offer = await connection.createOffer();
+    await connection.setLocalDescription(offer);
+    await waitForIceGathering(connection);
+    byId<HTMLTextAreaElement>('connection-code').value = JSON.stringify(connection.localDescription);
+    byId('online-help').textContent = 'Offer created. Send the connection code to your friend, then paste their answer below.';
+    setOnlineStatus('WAITING FOR ANSWER', false);
+  } catch (error) {
+    setOnlineStatus('ROOM CREATION FAILED', false);
+    byId('online-help').textContent = error instanceof Error ? error.message : 'Unable to create a room.';
+  }
+});
+
+byId('join-room').addEventListener('click', async () => {
+  try {
+    const code = byId<HTMLTextAreaElement>('connection-code').value.trim();
+    if (!code) throw new Error('Paste the host offer first.');
+    const description = JSON.parse(code) as RTCSessionDescriptionInit;
+    if (description.type !== 'offer') throw new Error('This code is not a host offer.');
+    const connection = makePeerConnection();
+    connection.ondatachannel = (event) => setupPeerChannel(event.channel);
+    setOnlineStatus('CREATING ANSWER…', false);
+    await connection.setRemoteDescription(description);
+    const answer = await connection.createAnswer();
+    await connection.setLocalDescription(answer);
+    await waitForIceGathering(connection);
+    byId<HTMLTextAreaElement>('connection-code').value = JSON.stringify(connection.localDescription);
+    byId('online-help').textContent = 'Answer created. Send this code back to the host.';
+    setOnlineStatus('WAITING FOR HOST', false);
+  } catch (error) {
+    setOnlineStatus('JOIN FAILED', false);
+    byId('online-help').textContent = error instanceof Error ? error.message : 'Unable to join.';
+  }
+});
+
+byId('apply-code').addEventListener('click', async () => {
+  try {
+    const code = byId<HTMLTextAreaElement>('connection-code').value.trim();
+    if (!code) throw new Error('Paste the answer code first.');
+    const description = JSON.parse(code) as RTCSessionDescriptionInit;
+    if (!peerConnection) throw new Error('Create a room before applying an answer.');
+    if (description.type !== 'answer') throw new Error('The host needs an answer code, not an offer.');
+    await peerConnection.setRemoteDescription(description);
+    setOnlineStatus('CONNECTING…', false);
+  } catch (error) {
+    setOnlineStatus('CONNECTION FAILED', false);
+    byId('online-help').textContent = error instanceof Error ? error.message : 'Unable to apply the code.';
+  }
+});
+
+byId('copy-code').addEventListener('click', async () => {
+  const code = byId<HTMLTextAreaElement>('connection-code').value;
+  if (!code) return;
+  await navigator.clipboard?.writeText(code);
+  byId('online-help').textContent = 'Connection code copied to the clipboard.';
+});
+
+byId('disconnect-room').addEventListener('click', () => {
+  peerChannel?.close();
+  peerConnection?.close();
+  peerChannel = undefined;
+  peerConnection = undefined;
+  if (remotePlayer) {
+    scene.remove(remotePlayer.rig);
+    disposeObject(remotePlayer.rig);
+    remotePlayer = undefined;
+  }
+  setOnlineStatus('NOT CONNECTED', false);
+  byId('online-help').textContent = 'Direct peer connection closed.';
+});
+
+window.setInterval(() => {
+  if (peerChannel?.readyState !== 'open') return;
+  peerChannel.send(JSON.stringify({
+    type: 'sync',
+    track: activeTrack.id,
+    progress: playerProgress,
+    lane: playerLaneOffset,
+    speed: playerSpeed,
+  }));
+}, 100);
 
 window.addEventListener('resize', resize);
 resize();
