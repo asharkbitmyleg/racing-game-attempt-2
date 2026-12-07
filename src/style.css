@@ -229,3 +229,61 @@ kbd { display: inline-grid; min-width: 21px; height: 21px; place-items: center; 
   .intro-copy { margin: 14px 0 18px; }
   .event-card { padding: 11px 14px; }
 }
+
+@media (max-width: 560px) {
+  .topbar { gap: 8px; padding: 0 12px; }
+  .brand { min-width: 0; gap: 6px; }
+  .brand-name { font-size: 9px; letter-spacing: 1px; white-space: nowrap; }
+  .brand-name span { font-size: 6px; letter-spacing: 1.5px; }
+  .top-actions { flex: 0 0 auto; gap: 4px; }
+  .camera-button { padding: 5px 6px; font-size: 8px; }
+  .utility-button { width: 30px; height: 30px; }
+
+  .intro-screen {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    justify-content: flex-start;
+    padding: 18px 7% 25px;
+  }
+  .intro-content { margin: auto 0; }
+  .intro-footer { display: none; }
+  h1 { margin: 14px 0 6px; font-size: clamp(64px, 18vw, 82px); }
+  .intro-copy { margin: 12px 0 16px; }
+  .event-card { gap: 9px; padding: 10px; }
+  .event-icon, .event-arrow { display: none; }
+  .start-button { height: 46px; margin-top: 10px; }
+  .online-button { height: 40px; margin-top: 6px; }
+  .garage-tools { gap: 6px; margin-top: 6px; }
+  .garage-tools button { min-width: 0; height: 38px; padding: 0 4px; font-size: 8px; letter-spacing: .3px; }
+  .model-picker { flex-wrap: wrap; justify-content: flex-start; margin-top: 10px; }
+  .model-status { margin-top: 6px; }
+
+  .race-hud { right: 12px; left: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .hud-card, .position-card, .timer-card { min-width: 0; padding: 7px 6px; }
+  .hud-label, .best-time, .position-change { font-size: 7px; letter-spacing: .3px; }
+  .timer-card strong { font-size: 13px; }
+  .mini-map { top: 142px; right: 12px; transform: scale(.56); transform-origin: top right; }
+
+  .tool-screen { inset: 60px 0 0; overflow-y: auto; place-items: center; padding: 10px; }
+  .tool-panel { width: 100%; max-height: calc(100svh - 80px); padding: 18px; }
+  .tool-heading h2 { font-size: 32px; }
+  .tool-description { font-size: 11px; }
+  .editor-map { height: clamp(140px, 28vh, 210px); }
+  .editor-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .editor-controls label:first-child { grid-column: 1 / -1; }
+  .online-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .online-actions button { min-width: 0; padding: 0 5px; }
+  .online-actions button:nth-child(3) { grid-column: 1 / -1; }
+  .settings-group { margin-top: 12px; }
+  .setting-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 5px 0; font-size: 9px; }
+  .setting-row select { min-width: 0; max-width: min(185px, 46vw); }
+  .setting-row input[type="range"] { width: min(180px, 46vw); }
+
+  .finish-screen { overflow-y: auto; padding: 12px; }
+  .finish-card { max-height: calc(100svh - 24px); overflow-y: auto; margin: auto; padding: 22px 18px; }
+  .finish-card h2 { margin: 10px 0 18px; font-size: 38px; }
+  .finish-card > button { margin-top: 10px; padding: 12px; }
+  .pause-card { width: min(90vw, 360px); padding: 28px 20px; }
+}
+
+#intro-screen:not(.is-hidden) ~ .touch-controls { display: none; }
